@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GreSoft Automotive · Centro de Control OTA y Flota</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ===================================================================== -->
+  <!-- PANTALLA DE LOGIN SEGURO (Protege el acceso en GitHub Pages público)  -->
+  <!-- ===================================================================== -->
+  <section id="login-screen" class="login-wrapper">
+    <div class="login-bg-glow"></div>
+    <div class="login-card">
+      <div class="brand-badge">
+        <span class="brand-dot"></span>
+        <span>GRESOFT AUTOMOTIVE · CLOUD OTA</span>
+      </div>
+      <h1>Centro de Control de Flota</h1>
+      <p class="login-subtitle">
+        Autenticación verificada directamente contra tu servidor de Google Apps Script.
+        Ninguna credencial se almacena en el repositorio público.
+      </p>
+
+      <form id="login-form" autocomplete="off">
+        <div class="form-group">
+          <label for="login-api-url">URL del Web App (Google Apps Script)</label>
+          <div class="input-with-action">
+            <input
+              type="url"
+              id="login-api-url"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              required
+            />
+            <button type="button" id="btn-clear-url" class="btn-icon-subtle" title="Limpiar URL guardada">✕</button>
+          </div>
+          <small class="field-hint">Se guarda localmente en este navegador para futuros ingresos.</small>
+        </div>
+
+        <div class="form-group">
+          <label for="login-password">Clave de Administrador</label>
+          <div class="input-with-action">
+            <input
+              type="password"
+              id="login-password"
+              placeholder="Ingresa tu contraseña maestra"
+              required
+            />
+            <button type="button" id="btn-toggle-pass" class="btn-icon-subtle" title="Mostrar u ocultar clave">👁</button>
+          </div>
+        </div>
+
+        <div id="login-error" class="alert-box alert-error hidden"></div>
+
+        <button type="submit" id="btn-login-submit" class="btn btn-primary btn-block">
+          <span>Iniciar sesión en la nube</span>
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <span>Desarrollado por Gregory Tipán · Latacunga, Ecuador</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- PANEL PRINCIPAL DE ADMINISTRACIÓN                                     -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Barra Lateral -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-mark">GS</div>
+        <div>
+          <div class="logo-title">GreSoft Auto</div>
+          <div class="logo-sub">Fleet &amp; OTA v2.0</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="devices">
+          <span class="nav-icon">🚘</span>
+          <span>Dispositivos y Clientes</span>
+          <span id="badge-devices-count" class="nav-pill">0</span>
+        </button>
+        <button class="nav-item" data-view="releases">
+          <span class="nav-icon">🚀</span>
+          <span>Actualizaciones (APK)</span>
+          <span id="badge-releases-count" class="nav-pill">0</span>
+        </button>
+        <button class="nav-item" data-view="deploy">
+          <span class="nav-icon">🎯</span>
+          <span>Asignar OTA / Mensajes</span>
+        </button>
+        <button class="nav-item" data-view="logs">
+          <span class="nav-icon">🧾</span>
+          <span>Auditoría y Logs</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-status-card">
+          <div class="sync-row">
+            <span class="status-dot online"></span>
+            <span id="sync-status-text">Conectado a Sheets</span>
+          </div>
+          <div id="last-sync-time" class="sync-time">Sincronizado: --:--</div>
+        </div>
+        <button id="btn-logout" class="btn btn-ghost btn-block">
+          <span>Cerrar sesión</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Contenido Principal -->
+    <main class="main-content">
+      <!-- Topbar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-mobile-menu" class="btn-icon-subtle mobile-only">☰</button>
+          <div>
+            <h2 id="view-title">Dashboard General</h2>
+            <p id="view-subtitle" class="topbar-sub">Resumen en tiempo real de unidades, licencias y versiones</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-refresh-all" class="btn btn-secondary">
+            <span>↻ Sincronizar</span>
+          </button>
+          <button id="btn-quick-release" class="btn btn-primary">
+            <span>+ Nueva Release</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- =================================================================== -->
+      <!-- VISTA 1: DASHBOARD                                                  -->
+      <!-- =================================================================== -->
+      <section id="view-dashboard" class="view-section active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">DISPOSITIVOS REGISTRADOS</div>
+            <div id="kpi-total-devices" class="kpi-value">0</div>
+            <div id="kpi-active-devices" class="kpi-meta text-emerald">0 activos</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">PRUEBA / SUSPENDIDOS</div>
+            <div id="kpi-restricted-devices" class="kpi-value">0</div>
+            <div id="kpi-unassigned-devices" class="kpi-meta text-amber">0 sin edición</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">RELEASES ACTIVAS</div>
+            <div id="kpi-active-releases" class="kpi-value">0</div>
+            <div id="kpi-total-editions" class="kpi-meta text-sky">0 ediciones distintas</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">CANALES DE FLOTA</div>
+            <div id="kpi-channels" class="kpi-value">0 / 0</div>
+            <div class="kpi-meta">BETA vs STABLE</div>
+          </div>
+        </div>
+
+        <div class="dashboard-grid">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Unidades por Edición de Diseño</h3>
+              <span class="panel-badge">Aislamiento por cliente</span>
+            </div>
+            <div class="chart-container">
+              <canvas id="chart-editions"></canvas>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Estado de Licencias</h3>
+              <span class="panel-badge">Control comercial</span>
+            </div>
+            <div class="chart-container">
+              <canvas id="chart-licenses"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="dashboard-grid bottom-grid">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Resumen por Edición Activa</h3>
+              <button class="btn-link" data-goto="releases">Ver todas →</button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Edición</th>
+                    <th>Unidades</th>
+                    <th>Última Versión Activa</th>
+                    <th>Canal</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-editions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>Actividad Reciente (Logs)</h3>
+              <button class="btn-link" data-goto="logs">Ver auditoría →</button>
+            </div>
+            <div id="dash-recent-logs" class="activity-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- VISTA 2: DISPOSITIVOS Y CLIENTES                                    -->
+      <!-- =================================================================== -->
+      <section id="view-devices" class="view-section hidden">
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="filter-dev-search" placeholder="Buscar por ID, cliente, vehículo o teléfono..." />
+          </div>
+          <select id="filter-dev-license" class="select-control">
+            <option value="">Todas las licencias</option>
+            <option value="ACTIVO">ACTIVO</option>
+            <option value="PRUEBA">PRUEBA</option>
+            <option value="SUSPENDIDO">SUSPENDIDO</option>
+          </select>
+          <select id="filter-dev-edition" class="select-control">
+            <option value="">Todas las ediciones</option>
+          </select>
+          <select id="filter-dev-channel" class="select-control">
+            <option value="">Todos los canales</option>
+            <option value="BETA">BETA</option>
+            <option value="STABLE">STABLE</option>
+          </select>
+          <button id="btn-new-device" class="btn btn-primary">+ Registrar Dispositivo</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID Radio</th>
+                  <th>Cliente / Vehículo</th>
+                  <th>Licencia</th>
+                  <th>Edición Asignada</th>
+                  <th>Canal</th>
+                  <th>Versión / Últ. Conexión</th>
+                  <th>Mensaje Activo</th>
+                  <th class="text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="devices-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- VISTA 3: ACTUALIZACIONES (RELEASES APK)                             -->
+      <!-- =================================================================== -->
+      <section id="view-releases" class="view-section hidden">
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="filter-rel-search" placeholder="Buscar por edición, versión o notas..." />
+          </div>
+          <select id="filter-rel-edition" class="select-control">
+            <option value="">Todas las ediciones</option>
+          </select>
+          <select id="filter-rel-status" class="select-control">
+            <option value="">Todos los estados</option>
+            <option value="ACTIVA">ACTIVA</option>
+            <option value="PAUSADA">PAUSADA</option>
+          </select>
+          <button id="btn-new-release-view" class="btn btn-primary">+ Publicar Actualización</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Build / Versión</th>
+                  <th>Edición Destino</th>
+                  <th>Canal</th>
+                  <th>Estado</th>
+                  <th>Notas de Versión</th>
+                  <th>Fecha</th>
+                  <th class="text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="releases-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- VISTA 4: ASIGNAR ACTUALIZACIÓN O MENSAJE A DISPOSITIVO              -->
+      <!-- =================================================================== -->
+      <section id="view-deploy" class="view-section hidden">
+        <div class="deploy-layout">
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>1. Selecciona uno o varios dispositivos</h3>
+              <button type="button" id="btn-select-all-devs" class="btn-link">Seleccionar todos</button>
+            </div>
+            <p class="panel-desc">
+              Marca los radios específicos a los que deseas asignarles una edición de diseño, cambiarles de canal o enviarles un mensaje en pantalla.
+            </p>
+            <div id="deploy-device-checklist" class="device-checklist"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3>2. Configura la actualización o mensaje</h3>
+            </div>
+            <form id="deploy-form">
+              <div class="form-group">
+                <label for="deploy-edition">Edición de Software a asignar (opcional)</label>
+                <select id="deploy-edition" class="select-control full-width">
+                  <option value="">— Mantener edición actual de cada dispositivo —</option>
+                </select>
+                <small class="field-hint">
+                  Al asignar una edición (ej. <code>CORSA_SAKURA</code>), el radio descargará automáticamente la última release <strong>ACTIVA</strong> de esa edición.
+                </small>
+              </div>
+
+              <div class="form-group">
+                <label for="deploy-channel">Canal OTA (opcional)</label>
+                <select id="deploy-channel" class="select-control full-width">
+                  <option value="">— Mantener canal actual —</option>
+                  <option value="STABLE">STABLE (Producción cliente)</option>
+                  <option value="BETA">BETA (Pruebas / Adelantos)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="deploy-message">Mensaje personalizado para el radio</label>
+                <textarea
+                  id="deploy-message"
+                  rows="3"
+                  placeholder="Ej: Nueva interfaz deportiva disponible. Toca Actualizar para instalar."
+                ></textarea>
+              </div>
+
+              <div class="form-check">
+                <input type="checkbox" id="deploy-clear-message" />
+                <label for="deploy-clear-message">Borrar mensaje anterior en los dispositivos seleccionados</label>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-block">
+                <span>Aplicar cambios a los dispositivos seleccionados</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- VISTA 5: AUDITORÍA Y LOGS                                           -->
+      <!-- =================================================================== -->
+      <section id="view-logs" class="view-section hidden">
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="filter-log-search" placeholder="Filtrar logs por ID, cliente, versión o detalle..." />
+          </div>
+          <button id="btn-export-logs" class="btn btn-secondary">⬇ Exportar CSV</button>
+          <button id="btn-clear-logs" class="btn btn-danger">🗑 Limpiar Historial</button>
+        </div>
+
+        <div class="panel-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha y Hora (EC)</th>
+                  <th>ID Radio</th>
+                  <th>Cliente</th>
+                  <th>Versión Reportada</th>
+                  <th>Respuesta OTA</th>
+                  <th>Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: EDITAR / CREAR DISPOSITIVO                                     -->
+  <!-- ===================================================================== -->
+  <div id="modal-device" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-device-title">Editar Dispositivo</h3>
+        <button type="button" class="btn-icon-subtle modal-close" data-close="modal-device">✕</button>
+      </div>
+      <form id="form-device">
+        <input type="hidden" id="dev-original-id" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="dev-id">ID del Radio (device_id) *</label>
+            <input type="text" id="dev-id" placeholder="Ej. B42C-CCBF" required />
+          </div>
+          <div class="form-group">
+            <label for="dev-cliente">Nombre del Cliente *</label>
+            <input type="text" id="dev-cliente" placeholder="Ej. Gregory Tipán" required />
+          </div>
+          <div class="form-group">
+            <label for="dev-vehiculo">Vehículo / Modelo</label>
+            <input type="text" id="dev-vehiculo" placeholder="Ej. Chevrolet Corsa Wind 1.6" />
+          </div>
+          <div class="form-group">
+            <label for="dev-telefono">Teléfono / WhatsApp</label>
+            <input type="text" id="dev-telefono" placeholder="Ej. 0999773926" />
+          </div>
+          <div class="form-group">
+            <label for="dev-licencia">Estado de Licencia</label>
+            <select id="dev-licencia" class="select-control full-width">
+              <option value="ACTIVO">ACTIVO</option>
+              <option value="PRUEBA">PRUEBA</option>
+              <option value="SUSPENDIDO">SUSPENDIDO</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="dev-canal">Canal OTA</label>
+            <select id="dev-canal" class="select-control full-width">
+              <option value="STABLE">STABLE</option>
+              <option value="BETA">BETA</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="dev-edicion-select">Edición de Software (Diseño asignado)</label>
+          <div class="form-grid-2">
+            <select id="dev-edicion-select" class="select-control full-width"></select>
+            <input type="text" id="dev-edicion-custom" placeholder="O escribe una nueva (ej. AVEO_SPORT)" />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="dev-pack-url">Pack Gráfico ZIP URL (opcional)</label>
+            <input type="url" id="dev-pack-url" placeholder="https://.../pack.zip" />
+          </div>
+          <div class="form-group">
+            <label for="dev-pack-ver">Versión del Pack ZIP</label>
+            <input type="number" id="dev-pack-ver" min="0" value="0" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="dev-mensaje">Mensaje personalizado en el radio (opcional)</label>
+          <input type="text" id="dev-mensaje" placeholder="Mensaje visible al sincronizar" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close="modal-device">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Dispositivo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: PUBLICAR / EDITAR RELEASE                                      -->
+  <!-- ===================================================================== -->
+  <div id="modal-release" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-release-title">Publicar Nueva Actualización</h3>
+        <button type="button" class="btn-icon-subtle modal-close" data-close="modal-release">✕</button>
+      </div>
+      <form id="form-release">
+        <input type="hidden" id="rel-row-index" value="0" />
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="rel-code">Version Code (Entero) *</label>
+            <input type="number" id="rel-code" min="1" placeholder="Ej. 10" required />
+          </div>
+          <div class="form-group">
+            <label for="rel-name">Version Name (Texto) *</label>
+            <input type="text" id="rel-name" placeholder="Ej. 10.0" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="rel-edicion">Edición Destino (ej. CORSA_SAKURA, TABLET_DEV, TODAS) *</label>
+          <input type="text" id="rel-edicion" list="ediciones-datalist" placeholder="Escribe o selecciona una edición" required />
+          <datalist id="ediciones-datalist"></datalist>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="rel-canal">Canal</label>
+            <select id="rel-canal" class="select-control full-width">
+              <option value="BETA">BETA (Pruebas)</option>
+              <option value="STABLE">STABLE (Clientes)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="rel-estado">Estado</label>
+            <select id="rel-estado" class="select-control full-width">
+              <option value="ACTIVA">ACTIVA</option>
+              <option value="PAUSADA">PAUSADA</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="rel-url">Enlace directo al APK (GitHub Releases) *</label>
+          <input type="url" id="rel-url" placeholder="https://github.com/GregoryDev08/carlauncher-ota/releases/download/..." required />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="rel-notas">Notas de la versión</label>
+            <input type="text" id="rel-notas" placeholder="Mejoras incluidas en esta compilación" />
+          </div>
+          <div class="form-group">
+            <label for="rel-fecha">Fecha de publicación</label>
+            <input type="date" id="rel-fecha" required />
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close="modal-release">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Release</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast de notificaciones -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
